@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Relógio Pro com Sons</title>
+  <style>
+    :root { --cor-foco: #00d4ff; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background-color: #0b0b1a;
+      color: #fff;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding-bottom: 110px;
+    }
+
+    .container { width: 100%; max-width: 500px; padding: 20px; text-align: center; }
+    .hora-principal { font-size: 50px; font-family: monospace; color: var(--cor-foco); text-shadow: 0 0 15px var(--cor-foco); margin-top: 20px; }
+    .data-principal { color: #aaa; margin-bottom: 25px; font-size: 16px; text-transform: capitalize; }
+
+    .cidades-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card { background: #16213e; border: 1px solid #1f2b4a; border-radius: 12px; padding: 15px; position: relative; }
+    .btn-del { position: absolute; top: 5px; right: 8px; color: #ff4d4d; border: none; background: none; cursor: pointer; }
+
+    .painel {
+      display: none; position: fixed; bottom: 85px; background: #1a1a2e;
+      padding: 20px; border-radius: 20px 20px 0 0; width: 100%; max-width: 500px;
+      border: 1px solid #333; z-index: 10; max-height: 70vh; overflow-y: auto;
+    }
+
+    select, input, .btn-acao { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #333; background: #0b0b1a; color: white; font-size: 16px; }
+    .btn-acao { background: var(--cor-foco); color: #000; font-weight: bold; cursor: pointer; border: none; }
+
+    .nav-bar { position: fixed; bottom: 0; width: 100%; max-width: 500px; height: 85px; background: #16213e; display: flex; justify-content: space-around; align-items: center; border-top: 1px solid #333; }
+    .nav-item { display: flex; flex-direction: column; align-items: center; color: #888; font-size: 10px; background: none; border: none; cursor: pointer; }
+    .nav-item span { font-size: 24px; margin-bottom: 4px; }
+    
+    #alarme-msg { display: none; background: #ff4d4d; color: #fff; padding: 15px; border-radius: 10px; margin-bottom: 10px; animation: pulse 1s infinite; z-index: 100; font-weight: bold; }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div id="alarme-msg">
+        ⏰ DESPERTADOR TOCANDO! <br>
+        <button onclick="pararAlarme()" style="padding: 10px; margin-top:10px; cursor: pointer; background: white; border:none; border-radius:5px; font-weight:bold;">PARAR ALARME</button>
+    </div>
+    <div class="hora-principal" id="h-main">00:00:00</div>
+    <div class="data-principal" id="d-main">...</div>
+    <div class="cidades-grid" id="cidades-list"></div>
+  </div>
+
+  <div class="painel" id="painel-add">
+    <h3 style="text-align:center; margin-bottom:10px;">Adicionar Local</h3>
+    <input type="text" id="manual-nome" placeholder="Nome (Ex: Curitiba)">
+    <input type="number" id="manual-fuso" step="1" placeholder="Fuso (Ex: -3)">
+    <button class="btn-acao" onclick="adicionarCidade()">Adicionar à Tela</button>
+  </div>
+
+  <div class="painel" id="painel-despertador">
+    <h3 style="text-align:center; margin-bottom:10px;">⏰ Configurar Alarme</h3>
+    
+    <label style="font-size:12px; color:#aaa">Hora do Alarme:</label>
+    <input type="time" id="input-alarme">
+
+    <label style="font-size:12px; color:#aaa">Escolher Toque:</label>
+    <select id="select-toque">
+        <option value="https://actions.google.com/sounds/v1/alarms/beep_short.ogg">Beep Curto</option>
+        <option value="https://actions.google.com/sounds/v1/alarms/digital_watch_alarm.ogg">Digital Clássico</option>
+        <option value="https://actions.google.com/sounds/v1/alarms/mechanical_clock_ring.ogg">Sino de Relógio</option>
+    </select>
+    
+    <div style="display:flex; gap:10px;">
+        <button class="btn-acao" onclick="testarSom()" style="background:#555; color:white">Testar Som</button>
+        <button class="btn-acao" onclick="definirAlarme()">Salvar Alarme</button>
+    </div>
+  </div>
+
+  <nav class="nav-bar">
+    <button class="nav-item" onclick="mostrarPainel('home')"><span>🏠</span>Início</button>
+    <button class="nav-item" onclick="falarDataHora()"><span>🔊</span>Ouvir</button>
+    <button class="nav-item" onclick="mostrarPainel('add')"><span>🌍</span>Países</button>
+    <button class="nav-item" onclick="mostrarPainel('despertador')"><span>⏰</span>Alarme</button>
+    <button class="nav-item" onclick="mudarCor()"><span>🎨</span>Cor</button>
+  </nav>
+
+  <audio id="audio-player" loop></audio>
+
+  <script>
+    let cidades = [];
+    let horaAlarme = null;
+    let alarmeAtivo = false;
+    const player = document.getElementById('audio-player');
+
+    function mostrarPainel(tab) {
+        document.getElementById('painel-add').style.display = tab === 'add' ? 'block' : 'none';
+        document.getElementById('painel-despertador').style.display = tab === 'despertador' ? 'block' : 'none';
+    }
+
+    function testarSom() {
+        const urlSom = document.getElementById('select-toque').value;
+        player.src = urlSom;
+        player.play();
+        setTimeout(() => { player.pause(); player.currentTime = 0; }, 3000);
+    }
+
+    function definirAlarme() {
+        horaAlarme = document.getElementById('input-alarme').value;
+        const urlSom = document.getElementById('select-toque').value;
+        player.src = urlSom; // Pré-carrega o som
+        if(horaAlarme) {
+          alert("Alarme definido para " + horaAlarme + ". Mantenha esta aba aberta!");
+          mostrarPainel('home');
+        }
+    }
+
+    function pararAlarme() {
+        alarmeAtivo = false;
+        horaAlarme = null;
+        player.pause();
+        player.currentTime = 0;
+        document.getElementById('alarme-msg').style.display = 'none';
+        window.speechSynthesis.cancel();
+    }
+
+    function adicionarCidade() {
+        const nome = document.getElementById('manual-nome').value;
+        const fuso = parseFloat(document.getElementById('manual-fuso').value);
+        if(nome && !isNaN(fuso)) {
+            cidades.push({ nome, fuso });
+            mostrarPainel('home');
+        }
+    }
+
+    function falarDataHora() {
+        window.speechSynthesis.cancel();
+        const agora = new Date();
+        const texto = `Hoje é dia ${agora.getDate()} de ${agora.toLocaleDateString('pt-BR', {month:'long'})} de ${agora.getFullYear()}. Agora são ${agora.getHours()} horas e ${agora.getMinutes()} minutos.`;
+        const msg = new SpeechSynthesisUtterance(texto);
+        msg.lang = 'pt-BR';
+        window.speechSynthesis.speak(msg);
+    }
+
+    function mudarCor() {
+        const cores = ['#00d4ff', '#ff007f', '#00ff88', '#ffff00', '#ff8800'];
+        document.documentElement.style.setProperty('--cor-foco', cores[Math.floor(Math.random()*cores.length)]);
+    }
+
+    function atualizar() {
+        const agora = new Date();
+        const h = agora.getHours().toString().padStart(2,'0');
+        const m = agora.getMinutes().toString().padStart(2,'0');
+        const horaAtual = `${h}:${m}`;
+
+        if (horaAlarme === horaAtual && !alarmeAtivo) {
+            alarmeAtivo = true;
+            document.getElementById('alarme-msg').style.display = 'block';
+            player.play().catch(e => console.log("Erro ao tocar: clique na página antes!"));
+            
+            const fala = new SpeechSynthesisUtterance("O despertador está tocando!");
+            fala.lang = 'pt-BR';
+            window.speechSynthesis.speak(fala);
+        }
+
+        document.getElementById('h-main').innerText = agora.toLocaleTimeString('pt-BR');
+        document.getElementById('d-main').innerText = agora.toLocaleDateString('pt-BR', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+
+        const grid = document.getElementById('cidades-list');
+        grid.innerHTML = '';
+        cidades.forEach((c, i) => {
+            const utc = agora.getTime() + (agora.getTimezoneOffset() * 60000);
+            const dataCid = new Date(utc + (3600000 * c.fuso));
+            grid.innerHTML += `<div class="card">
+                <div style="font-size:10px; color:#888">${c.nome}</div>
+                <div style="color:var(--cor-foco); font-family:monospace">${dataCid.toLocaleTimeString('pt-BR')}</div>
+            </div>`;
+        });
+    }
+
+    setInterval(atualizar, 1000);
+    atualizar();
+  </script>
+</body>
+</html>
